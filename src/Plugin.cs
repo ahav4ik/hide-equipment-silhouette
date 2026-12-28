@@ -1,67 +1,55 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Threading;
 using BepInEx;
 using BepInEx.Configuration;
-using HarmonyLib;
+using BepInEx.Unity.IL2CPP;
+using EFT.UI;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 using UnityEngine.UI;
 
-[assembly: AssemblyVersion("1.0.0.0")]
-
 namespace Codex.Spt.HideEquipmentSilhouette
 {
-    [BepInPlugin(Id, "Hide Equipment Silhouette", "1.0.0")]
+    [BepInPlugin(Id, "Hide Equipment Silhouette", "2.0.0")]
     [BepInProcess("EscapeFromTarkov.exe")]
-    public sealed class Plugin : BaseUnityPlugin
+    [BepInDependency("com.sptushonka.core", ">=5.0.0 <5.1.0")]
+    public sealed class Plugin : BasePlugin
     {
         internal const string Id = "local.codex.spt.hideequipmentsilhouette";
         internal enum Screen { Raid, Inventory, Presets, Inspection, Mannequin, Insurance, Other }
 
-        private static Plugin instance;
-        private readonly List<TrackedImage> images = new List<TrackedImage>();
+        private static Plugin current;
         private readonly ConfigEntry<bool>[] options = new ConfigEntry<bool>[7];
-        private Harmony harmony;
-        private int refreshRequested;
-        private FieldInfo controllerField;
-        private Type inventoryScreenType;
+        private readonly List<Background> backgrounds = new();
+        private readonly HashSet<Screen> seen = new();
+        private BackgroundPatch patch;
+        private VisibilityPump pump;
+        private bool loggedError;
 
-        private sealed class TrackedImage
-        {
-            internal Image Image;
-            internal bool Hidden;
-        }
-
-        private void Awake()
+        public override void Load()
         {
             Configure();
-            inventoryScreenType = AccessTools.TypeByName("EFT.UI.InventoryScreen");
-            if (inventoryScreenType == null)
-            {
-                Logger.LogError("InventoryScreen was not found; silhouette hiding was not enabled.");
-                return;
-            }
-            controllerField = AccessTools.Field(inventoryScreenType, "ScreenController");
-            if (controllerField == null)
-            {
-                Logger.LogError("Inventory screen controller was not found; silhouette hiding was not enabled.");
-                return;
-            }
-            instance = this;
-            harmony = new Harmony(Id);
             try
             {
-                InstallPatches(harmony);
-                Config.SettingChanged += SettingChanged;
-                RefreshImages();
-                Logger.LogInfo("Equipment silhouette visibility is available in F12. All seven switches apply live.");
+                pump = AddComponent<VisibilityPump>();
+                patch = new BackgroundPatch();
+                patch.Enable();
+                if (!patch.IsActive) throw new InvalidOperationException("Image patch was not activated.");
+                current = this;
+                // Normally the UI scenes load later. Refresh any already drawn backgrounds once.
+                try
+                {
+                    foreach (Image image in UnityEngine.Object.FindObjectsByType<Image>())
+                        if (IsBackground(image)) image.SetVerticesDirty();
+                }
+                catch (Exception e) { Report(e); }
+                Log.LogInfo("Hide Equipment Silhouette 2.0.0 ready. Seven live visibility switches registered.");
             }
-            catch (Exception error)
+            catch (Exception e)
             {
-                instance = null;
-                harmony.UnpatchSelf();
-                Logger.LogError("Could not enable silhouette hiding: " + error);
+                Log.LogError("Could not start equipment background control. " + e);
+                Unload();
             }
         }
 
@@ -86,36 +74,6 @@ namespace Codex.Spt.HideEquipmentSilhouette
                     descriptions[i] + " Переключается сразу. Снимите галочку, чтобы вернуть фон. Индикаторы здоровья, слоты и предметы не изменяются.");
         }
 
-        internal static void InstallPatches(Harmony patcher)
-        {
-            MethodInfo target = AccessTools.DeclaredMethod(typeof(Image), "OnPopulateMesh", new[] { typeof(VertexHelper) });
-            if (target == null) throw new MissingMethodException(typeof(Image).FullName, "OnPopulateMesh(VertexHelper)");
-            patcher.Patch(target, prefix: new HarmonyMethod(typeof(Plugin), "BeforePopulateMesh"));
-        }
-
-        private static bool BeforePopulateMesh(Image __instance, VertexHelper __0)
-        {
-            Plugin owner = instance;
-            if (owner == null || !IsTarget(__instance)) return true;
-            bool hidden = owner.ShouldHide(__instance);
-            owner.Track(__instance, hidden);
-            if (!hidden) return true;
-            __0.Clear();
-            return false;
-        }
-
-        internal static bool IsTargetName(string name)
-        {
-            return string.Equals(name, "character_pmc", StringComparison.Ordinal);
-        }
-
-        private static bool IsTarget(Image image)
-        {
-            if (image == null) return false;
-            Sprite sprite = image.overrideSprite;
-            return sprite != null && IsTargetName(sprite.name);
-        }
-
         internal static Screen? ClassifyAncestor(string name)
         {
             if (name == null) return null;
@@ -136,86 +94,150 @@ namespace Codex.Spt.HideEquipmentSilhouette
             }
         }
 
-        internal static bool IsRaidController(Type type)
+        // Only suppress the geometry of the original sprite. Other graphics on
+        // the same panel retain their own meshes, alpha, layout and input.
+        private sealed class BackgroundPatch : ModulePatch
         {
-            for (; type != null; type = type.BaseType)
-                if (type.FullName == "EFT.UI.InventoryScreen+RaidInventoryScreenController") return true;
-            return false;
-        }
+            // In build 48982 the only inlined copy is in CanvasAxisGenerator (charts).
+            // All 14 UI references use the ordinary UnityEngine.UI.Image implementation.
+            protected override MethodBase GetTargetMethod() =>
+                typeof(Image).GetMethod(nameof(Image.OnPopulateMesh), new[] { typeof(VertexHelper) });
 
-        private Screen ResolveScreen(Image image)
-        {
-            for (Transform node = image.transform; node != null; node = node.parent)
+            [PatchPrefix]
+            private static bool Before(Image __instance, VertexHelper toFill)
             {
-                Screen? screen = ClassifyAncestor(node.name);
-                if (!screen.HasValue) continue;
-                if (screen.Value != Screen.Inventory) return screen.Value;
-                Component inventory = node.GetComponent(inventoryScreenType);
-                if (inventory != null)
+                var owner = current;
+                if (owner == null) return true;
+                try
                 {
-                    object controller = controllerField.GetValue(inventory);
-                    if (controller != null && IsRaidController(controller.GetType())) return Screen.Raid;
+                    if (!IsBackground(__instance)) return true;
+                    var item = owner.Track(__instance);
+                    if (!item.Hidden) return true;
+                    toFill.Clear();
+                    return false;
                 }
-                return Screen.Inventory;
+                catch (Exception e)
+                {
+                    owner.Report(e);
+                    return true;
+                }
             }
-            return Screen.Other;
         }
 
-        private bool ShouldHide(Image image)
+        private void Report(Exception e)
         {
-            return options[(int)ResolveScreen(image)].Value;
+            if (loggedError) return;
+            loggedError = true;
+            Log.LogWarning("Background control could not update an image. " + e);
         }
 
-        private void Track(Image image, bool hidden)
+        private static bool IsBackground(Image image)
         {
-            foreach (TrackedImage item in images)
-                if (item.Image == image) { item.Hidden = hidden; return; }
-            images.Add(new TrackedImage { Image = image, Hidden = hidden });
+            if (image == null) return false;
+            var sprite = image.activeSprite;
+            return sprite != null && string.Equals(sprite.name, "character_pmc", StringComparison.Ordinal);
         }
 
-        private void SettingChanged(object sender, SettingChangedEventArgs args)
+        private sealed class Background
         {
-            // Unity calls are performed on the game thread in LateUpdate.
-            Interlocked.Exchange(ref refreshRequested, 1);
-        }
-
-        private void RefreshImages()
-        {
-            foreach (Image image in Resources.FindObjectsOfTypeAll<Image>())
+            internal Image Image;
+            internal Screen Kind;
+            internal InventoryScreen Inventory;
+            internal bool Hidden;
+            internal Screen Context()
             {
-                if (!IsTarget(image) || !image.gameObject.scene.IsValid()) continue;
-                Track(image, ShouldHide(image));
-                image.SetVerticesDirty();
+                // The lobby and raid use the same screen object. Query its live
+                // native controller, not the managed wrapper's declared type.
+                if (Kind == Screen.Inventory && Inventory != null &&
+                    Inventory.ScreenController?.TryCast<InventoryScreen.RaidInventoryScreenController>() != null)
+                    return Screen.Raid;
+                return Kind;
+            }
+
+            internal void Resolve()
+            {
+                Kind = Screen.Other;
+                Inventory = null;
+                for (Transform node = Image.transform; node != null; node = node.parent)
+                {
+                    var kind = ClassifyAncestor(node.name);
+                    if (!kind.HasValue) continue;
+                    Kind = kind.Value;
+                    if (Kind == Screen.Inventory) Inventory = node.GetComponent<InventoryScreen>();
+                    break;
+                }
             }
         }
 
-        private void LateUpdate()
+        private bool ShouldHide(Background item)
         {
-            if (instance != this) return;
-            if (Interlocked.Exchange(ref refreshRequested, 0) != 0) RefreshImages();
-            // Only the small set of matching backgrounds is checked, never the whole UI per frame.
-            // This also handles reuse of InventoryScreen between menu and raid controllers.
+            var screen = item.Context();
+            bool hidden = options[(int)screen].Value;
+            if (seen.Add(screen)) Log.LogInfo($"Found character_pmc in {screen}. Hide = {hidden}.");
+            return hidden;
+        }
+
+        private Background Track(Image image)
+        {
+            Background item = null;
+            foreach (var known in backgrounds)
+                if (known.Image == image) { item = known; break; }
+            if (item == null)
+            {
+                item = new Background { Image = image };
+                backgrounds.Add(item);
+            }
+            item.Resolve();
+            item.Hidden = ShouldHide(item);
+            return item;
+        }
+
+        // UI changes and native controller reads always happen on Unity's main
+        // thread. There is no global search for Image objects every frame.
+        internal static void Tick()
+        {
+            var owner = current;
+            if (owner == null) return;
+            var images = owner.backgrounds;
             for (int i = images.Count - 1; i >= 0; i--)
             {
-                TrackedImage item = images[i];
-                if (!IsTarget(item.Image)) { images.RemoveAt(i); continue; }
-                if (!item.Image.isActiveAndEnabled) continue;
-                bool hidden = ShouldHide(item.Image);
-                if (hidden == item.Hidden) continue;
-                item.Hidden = hidden;
-                item.Image.SetVerticesDirty();
+                var item = images[i];
+                try
+                {
+                    if (item.Image == null) { images.RemoveAt(i); continue; }
+                    if (!item.Image.isActiveAndEnabled) continue;
+                    if (!IsBackground(item.Image))
+                    {
+                        images.RemoveAt(i);
+                        if (item.Hidden) item.Image.SetVerticesDirty();
+                        continue;
+                    }
+                    bool hide = owner.ShouldHide(item);
+                    if (hide == item.Hidden) continue;
+                    item.Hidden = hide;
+                    item.Image.SetVerticesDirty();
+                }
+                catch (Exception e) { owner.Report(e); }
             }
         }
 
-        private void OnDestroy()
+        public override bool Unload()
         {
-            Config.SettingChanged -= SettingChanged;
-            if (instance != this) return;
-            instance = null;
-            if (harmony != null) harmony.UnpatchSelf();
-            foreach (TrackedImage item in images)
-                if (item.Image != null) item.Image.SetVerticesDirty();
-            images.Clear();
+            if (current == this) current = null;
+            if (patch != null && patch.IsActive) patch.Disable();
+            patch = null;
+            if (pump != null) UnityEngine.Object.Destroy(pump);
+            pump = null;
+            foreach (var item in backgrounds)
+                if (item.Hidden && item.Image != null) item.Image.SetVerticesDirty();
+            backgrounds.Clear();
+            return true;
         }
+    }
+
+    public sealed class VisibilityPump : MonoBehaviour
+    {
+        public VisibilityPump(IntPtr pointer) : base(pointer) { }
+        public void LateUpdate() => Plugin.Tick();
     }
 }
