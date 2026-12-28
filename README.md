@@ -1,45 +1,53 @@
-# Hide Equipment Silhouette 1.0.0
+# Hide Equipment Silhouette
 
-Hides the large soldier-with-rifle background behind equipment slots. Seven independent F12 checkboxes control raid inventory, character inventory outside raids, equipment presets, player inspection, the hideout mannequin, insurance, and other screens. All seven default to hiding the background.
+Hide the large soldier background behind your equipment slots. Seven independent F12 switches let you keep it on some screens and hide it on others. Your items, equipment slots, health overlays and small raid HUD stay visible.
 
-Changes apply on the next UI frame, including on an already open screen. Unchecking an option restores the original background. Reusing the same inventory screen between lobby and raid updates its visibility automatically.
+| SPT | Download | EFT build |
+| --- | --- | --- |
+| 5.0.1 | [Hide Equipment Silhouette 2.0.0](https://github.com/ahav4ik/hide-equipment-silhouette/releases/tag/v2.0.0) | 48982 |
+| 4.1.6 | [Hide Equipment Silhouette 1.0.0](https://github.com/ahav4ik/hide-equipment-silhouette/releases/tag/v1.0.0) | 40743 |
 
-Only the sprite named `character_pmc` is affected. Item icons, slots, health overlays and the small raid health HUD remain intact. No textures, asset bundles or game files are patched on disk. This plugin works independently of Clean Health Condition and its Extras addon.
+## Install on SPT 5.0.1
 
-## Installation
+1. Close the game. Download **HideEquipmentSilhouette-2.0.0.zip** from the release assets.
+2. Extract it into the SPT folder containing `EscapeFromTarkov.exe`. Replace `BepInEx/plugins/Codex.HideEquipmentSilhouette.dll` if prompted. Keep one copy.
+3. Start the game and open **F12 → Hide Equipment Silhouette → Видимость**. If you changed the Configuration Manager shortcut, use your assigned key.
 
-1. Close Escape from Tarkov.
-2. Extract `HideEquipmentSilhouette-1.0.0.zip` into the SPT folder containing `EscapeFromTarkov.exe`.
-3. Start the game and open **F12 → Hide Equipment Silhouette → Видимость**.
+All seven switches hide the background by default. Uncheck a switch to restore it. Changes apply on the next UI frame. Existing settings use the same keys in `BepInEx/config/local.codex.spt.hideequipmentsilhouette.cfg`.
 
-The DLL belongs at `BepInEx/plugins/Codex.HideEquipmentSilhouette.dll`. Initial installation requires starting the game to load the DLL. Subsequent checkbox changes require no game or raid restart.
-
-Configuration is generated at `BepInEx/config/local.codex.spt.hideequipmentsilhouette.cfg`.
-
-## Settings
-
-| Checkbox | Affected screens |
+| Switch | Screen |
 | --- | --- |
-| Скрыть в рейде | Raid inventory and in-raid item transfer |
+| Скрыть в рейде | Raid inventory and in-raid transfer |
 | Скрыть в меню персонажа | Character inventory outside raids |
-| Скрыть в пресетах экипировки | Equipment preset editor |
-| Скрыть при осмотре игроков | Other players' equipment window |
-| Скрыть на манекене в убежище | Hideout mannequin equipment |
-| Скрыть на экране страховки | Insurance equipment selection |
-| Скрыть на остальных экранах | Scav loot transfer, side selection, post-raid treatment and other uses of this same background |
+| Скрыть в пресетах экипировки | Equipment presets |
+| Скрыть при осмотре игроков | Player equipment inspection |
+| Скрыть на манекене в убежище | Hideout mannequin |
+| Скрыть на экране страховки | Insurance |
+| Скрыть на остальных экранах | Scav transfer, side selection, post-raid treatment and other uses of the same sprite |
 
-## Compatibility and validation
+## How it works
 
-Built for the installed SPT 4.1.6 / EFT build 40743. The Harmony patch, inherited inventory-controller field and controller types were checked against that installation's assemblies under its Mono runtime (34 assertions). The production source also passed 42 UI simulation assertions covering independent switches, live hiding/restoration, new/inactive UI, menu/raid transitions, sprite overrides, worker-thread setting changes and unload restoration.
+The plugin skips drawing the mesh of UI images displaying the `character_pmc` sprite. It checks the current inventory controller so the same screen can use different visibility settings in the lobby and in a raid. It leaves game assets on disk untouched. No server mod is required.
 
-An actual raid has not been visually tested. Other EFT/SPT builds and a live Fika session have not been verified.
+## Compatibility and testing
+
+Version 2.0.0 targets SPT 5.0.1 and EFT build 48982. The author tested the plugin in game. Client logs confirmed detection of the inventory, insurance and raid backgrounds. A separate simulation covered all seven switches across 14 scene paths. Fika and other client builds remain unverified.
+
+An IL2CPP warning about `ChartAndGraph.Axis.CanvasAxisGenerator` concerns the chart renderer. The equipment backgrounds in this build use the standard Unity UI Image component.
 
 ## Removal
 
-Close the game and remove `BepInEx/plugins/Codex.HideEquipmentSilhouette.dll`. The original background returns on the next start. Removing the optional configuration file resets saved checkbox choices.
+Close the game and remove `BepInEx/plugins/Codex.HideEquipmentSilhouette.dll`. To reset the switches, remove `BepInEx/config/local.codex.spt.hideequipmentsilhouette.cfg`. You can also remove the documentation folder at `BepInEx/plugins/HideEquipmentSilhouette`.
 
-## Build
+## Build from source
 
-Run `build.ps1 -GamePath <SPT folder>` in Windows PowerShell. It uses the installed game's Unity and BepInEx assemblies and the .NET Framework C# compiler.
+Use Windows, the .NET 10 SDK and an SPT 5.0.1 installation that has been started at least once to generate the IL2CPP interop assemblies. From the repository root, run the following in PowerShell.
 
-Created by ahav4ik with Codex assistance. MIT license. The package contains no extracted EFT artwork.
+```powershell
+.\build.ps1 -GamePath 'D:\Games\SPT'
+.\package.ps1
+```
+
+The DLL is written to `bin/Release/net10.0` and the installable ZIP to `artifacts/release`.
+
+Created by ahav4ik with OpenAI Codex assistance, including substantial AI code generation. MIT license.

@@ -1,18 +1,20 @@
-[CmdletBinding()]
-param([Parameter(Mandatory = $true)][string]$GamePath)
+param(
+    [Parameter(Mandatory)][string]$GamePath,
+    [string]$AnalyzerPath,
+    [string]$DotNet = 'dotnet'
+)
 $ErrorActionPreference = 'Stop'
 $game = (Resolve-Path -LiteralPath $GamePath).Path
-$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$core = Join-Path $game 'BepInEx\core'
-$managed = Join-Path $game 'EscapeFromTarkov_Data\Managed'
-$assemblies = @('BepInEx.dll', '0Harmony.dll' | ForEach-Object { Join-Path $core $_ })
-$assemblies += @('UnityEngine.dll','UnityEngine.CoreModule.dll','UnityEngine.UI.dll','UnityEngine.UIModule.dll','netstandard.dll' | ForEach-Object { Join-Path $managed $_ })
-foreach ($assembly in $assemblies) {
-    if (!(Test-Path -LiteralPath $assembly -PathType Leaf)) { throw "Missing build reference: $assembly" }
+$exe = Get-Item -LiteralPath (Join-Path $game 'EscapeFromTarkov.exe')
+if ($exe.VersionInfo.FilePrivatePart -ne 48982) { throw 'Expected SPT 5.0.1 client build 48982.' }
+foreach ($ref in 'interop/Assembly-CSharp.dll','core/BepInEx.Unity.IL2CPP.dll','plugins/sptushonka/SPTushonka.Reflection.dll') {
+    if (!(Test-Path -LiteralPath (Join-Path $game "BepInEx/$ref"))) { throw "Missing SPT reference $ref" }
 }
-$outputDirectory = Join-Path $PSScriptRoot 'artifacts\bin'
-$null = New-Item -ItemType Directory -Path $outputDirectory -Force
-$references = @($assemblies | ForEach-Object { '/reference:' + $_ })
-& $compiler /nologo /codepage:65001 /target:library /optimize+ /warnaserror+ ('/out:' + (Join-Path $outputDirectory 'Codex.HideEquipmentSilhouette.dll')) $references (Join-Path $PSScriptRoot 'src\Plugin.cs')
-if ($LASTEXITCODE -ne 0) { throw "Compilation failed with exit code $LASTEXITCODE." }
-Get-Item -LiteralPath (Join-Path $outputDirectory 'Codex.HideEquipmentSilhouette.dll')
+$options = @('-c','Release','--nologo',"-p:GameDir=$game",'-p:UseSharedCompilation=false')
+if ($AnalyzerPath) {
+    $a = (Resolve-Path -LiteralPath $AnalyzerPath).Path
+    $options += "-p:SPTAnalyzer=$a"
+}
+& $DotNet build (Join-Path $PSScriptRoot 'HideEquipmentSilhouette.csproj') @options
+if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
+Write-Output (Join-Path $PSScriptRoot 'bin/Release/net10.0/Codex.HideEquipmentSilhouette.dll')

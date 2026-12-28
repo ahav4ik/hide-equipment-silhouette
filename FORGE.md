@@ -1,64 +1,28 @@
-# Forge listing draft
+# Hide Equipment Silhouette on Forge
 
-Name: Hide Equipment Silhouette
+| Field | Value |
+| --- | --- |
+| Version | 2.0.0 |
+| SPT version | 5.0.1 |
+| EFT build | 48982 |
+| Plugin GUID | `local.codex.spt.hideequipmentsilhouette` |
+| Category | UI |
+| License | MIT |
+| Fika | Unknown |
+| Additional dependencies | None |
 
-GUID: local.codex.spt.hideequipmentsilhouette
+- [Download the installable ZIP](https://github.com/ahav4ik/hide-equipment-silhouette/releases/download/v2.0.0/HideEquipmentSilhouette-2.0.0.zip)
+- [Source for 2.0.0](https://github.com/ahav4ik/hide-equipment-silhouette/tree/v2.0.0)
+- [VirusTotal report for the ZIP](https://www.virustotal.com/gui/file/26d3d2c28127f49254dea71871a785b0a423beba2f7cd0749cd519893d625bb1/detection)
 
-Category: UI
+ZIP SHA-256 — `26d3d2c28127f49254dea71871a785b0a423beba2f7cd0749cd519893d625bb1`
 
-License: MIT License
+## Release notes
 
-Teaser: Hide the large soldier background behind equipment slots. Separate F12 switches for raid, menus, presets and other screens, with live updates.
+Hide Equipment Silhouette now supports SPT 5.0.1. Version 2.0.0 moves the client plugin to IL2CPP and BepInEx 6. The seven live F12 switches keep their original names and settings. The plugin checks the current inventory controller when the game switches between the lobby and a raid.
 
-Version: 1.0.0
+Close SPT and extract **HideEquipmentSilhouette-2.0.0.zip** into the folder containing `EscapeFromTarkov.exe`. Keep one copy of `BepInEx/plugins/Codex.HideEquipmentSilhouette.dll`. Start the game and open **F12 → Hide Equipment Silhouette → Видимость**. Uncheck any switch to restore the background on that screen.
 
-SPT version constraint: 4.1.6
+For SPT 4.1.6, use [version 1.0.0](https://github.com/ahav4ik/hide-equipment-silhouette/releases/tag/v1.0.0).
 
-Fika compatibility: Unknown
-
-Mod dependencies: none
-
-Repository name: hide-equipment-silhouette
-
-Release tag: v1.0.0
-
-Release title: Hide Equipment Silhouette 1.0.0
-
-Release attachment: HideEquipmentSilhouette-1.0.0.zip
-
-Use the actual uploaded release asset's direct download link on Forge. Scan that exact ZIP with VirusTotal and use the returned report link. The ZIP SHA256 is 66d8ea2cd8ad232a8178b7873ca6bdc8759ed2dc01d70db0064149cc1ee577fe.
-
-The standalone mod's main listing and its version have separate publish controls on Forge.
-
-## Suggested description
-
-Hide the large soldier-with-rifle background behind equipment slots while keeping your items, slots and health indicators visible.
-
-### Features
-
-- Seven independent visibility switches in F12.
-- Separate controls for raid inventory, character inventory, equipment presets, player inspection, hideout mannequins, insurance and other screens.
-- Change settings on an already open screen. No raid or game restart is needed after the plugin has loaded.
-- Uncheck any switch to restore the original background.
-- All switches default to hiding the background.
-- Works independently of Clean Health Condition and its Extras addon.
-
-### Installation
-
-1. Close the game.
-2. Extract HideEquipmentSilhouette-1.0.0.zip into your SPT game folder.
-3. Start the game and open F12 → Hide Equipment Silhouette → Видимость.
-
-The DLL belongs at: `BepInEx/plugins/Codex.HideEquipmentSilhouette.dll`.
-
-### Compatibility
-
-Built for SPT 4.1.6 / EFT build 40743. Assembly compatibility and simulated live switching were checked. An actual raid and live Fika session have not been visually verified.
-
-### Removal
-
-Close the game and remove `BepInEx/plugins/Codex.HideEquipmentSilhouette.dll`.
-
-### Credits
-
-Created by ahav4ik with Codex assistance. MIT license. No EFT artwork is redistributed.
+Created by ahav4ik with OpenAI Codex assistance, including substantial AI code generation.
